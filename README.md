@@ -40,6 +40,10 @@ Human-readable reports use terminal-aware colors. Redirected output remains
 plain, `--no-color` disables both terminal and graph colors, and JSON/DOT
 output never contains ANSI escape sequences.
 
+Like upstream Madge, human-readable commands begin with the processed file
+count, elapsed analysis time, and warning count when applicable. This summary
+is omitted for JSON and DOT output.
+
 AMD/RequireJS, webpack configuration execution, Vue SFCs, Node bindings, stdin
 graphs, and Madge configuration files are intentionally outside the MVP.
 

@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::time::{Duration, Instant};
 
 use clap::{ArgAction, ArgGroup, Parser};
 use madge_rs::{Analysis, AnalysisOptions, GraphOptions, TsconfigSelection, WarningKind, analyze};
@@ -118,7 +119,11 @@ fn run(cli: &Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         options.extensions.clone_from(&cli.extensions);
     }
 
+    let started = Instant::now();
     let result = analyze(&cli.paths, &options)?;
+    if !cli.json && !cli.dot {
+        print_result_summary(cli, &result, started.elapsed());
+    }
     print_report(cli, &result)?;
     if cli.warning {
         print_warnings(&result, Colors::stderr(cli.color));
@@ -128,6 +133,75 @@ fn run(cli: &Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         Ok(ExitCode::FAILURE)
     } else {
         Ok(ExitCode::SUCCESS)
+    }
+}
+
+fn print_result_summary(cli: &Cli, result: &Analysis, elapsed: Duration) {
+    let colors = Colors::stdout(cli.color);
+    let file_count = result.graph.len();
+    let files = if file_count == 1 { "file" } else { "files" };
+    let duration = colors.dim(&format!("({})", pretty_duration(elapsed)));
+    if result.warnings.is_empty() {
+        println!(
+            "Processed {} {files} {duration} \n",
+            colors.bold(&file_count.to_string())
+        );
+    } else {
+        let warning_count = result.warnings.len();
+        let warnings = if warning_count == 1 {
+            "warning"
+        } else {
+            "warnings"
+        };
+        println!(
+            "Processed {} {files} {duration} ({})\n",
+            colors.bold(&file_count.to_string()),
+            colors.yellow_bold(&format!("{warning_count} {warnings}"))
+        );
+    }
+}
+
+fn pretty_duration(duration: Duration) -> String {
+    let milliseconds = duration.as_millis();
+    if milliseconds < 1_000 {
+        return format!("{milliseconds}ms");
+    }
+
+    let mut remaining_seconds = milliseconds as f64 / 1_000.0;
+    let years = (remaining_seconds / (365.0 * 86_400.0)).trunc() as u128;
+    remaining_seconds %= 365.0 * 86_400.0;
+    let days = (remaining_seconds / 86_400.0).trunc() as u128;
+    remaining_seconds %= 86_400.0;
+    let hours = (remaining_seconds / 3_600.0).trunc() as u128;
+    remaining_seconds %= 3_600.0;
+    let minutes = (remaining_seconds / 60.0).trunc() as u128;
+    let seconds = remaining_seconds % 60.0;
+    let seconds = (seconds * 10.0 + 0.000_000_1).floor() / 10.0;
+
+    let mut parts = Vec::new();
+    if years > 0 {
+        parts.push(format!("{years}y"));
+    }
+    if days > 0 {
+        parts.push(format!("{days}d"));
+    }
+    if hours > 0 {
+        parts.push(format!("{hours}h"));
+    }
+    if minutes > 0 {
+        parts.push(format!("{minutes}m"));
+    }
+    if seconds > 0.0 {
+        if seconds.fract() == 0.0 {
+            parts.push(format!("{seconds:.0}s"));
+        } else {
+            parts.push(format!("{seconds:.1}s"));
+        }
+    }
+    if parts.is_empty() {
+        "0ms".into()
+    } else {
+        parts.join(" ")
     }
 }
 
@@ -308,4 +382,32 @@ fn color_environment(is_terminal: bool) -> bool {
         return false;
     }
     is_terminal
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pretty_duration;
+    use std::time::Duration;
+
+    #[test]
+    fn durations_match_pretty_ms_defaults() {
+        let cases = [
+            (0, "0ms"),
+            (12, "12ms"),
+            (999, "999ms"),
+            (1_000, "1s"),
+            (1_001, "1s"),
+            (1_200, "1.2s"),
+            (59_000, "59s"),
+            (60_000, "1m"),
+            (61_000, "1m 1s"),
+            (3_661_000, "1h 1m 1s"),
+        ];
+        for (milliseconds, expected) in cases {
+            assert_eq!(
+                pretty_duration(Duration::from_millis(milliseconds)),
+                expected
+            );
+        }
+    }
 }

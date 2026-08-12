@@ -199,3 +199,59 @@ fn no_color_uses_the_upstream_monochrome_graph_palette() {
     assert!(dot.contains("bgcolor=white") || dot.contains("bgcolor=\"#ffffff\""));
     assert!(!dot.contains("#ff6c60"));
 }
+
+#[test]
+fn prints_processing_summary_before_human_reports() {
+    let output = madge().arg(fixture("circular/a.js")).output().unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let mut lines = stdout.lines();
+    let summary = lines.next().unwrap();
+    assert!(summary.starts_with("Processed 3 files ("), "{summary}");
+    assert!(summary.ends_with(") "));
+    assert_eq!(lines.next(), Some(""));
+    assert_eq!(lines.next(), Some("a.js"));
+}
+
+#[test]
+fn processing_summary_includes_warning_count() {
+    let output = madge()
+        .arg(fixture("modern/unresolved.js"))
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let summary = stdout.lines().next().unwrap();
+    assert!(summary.starts_with("Processed 1 file ("), "{summary}");
+    assert!(summary.ends_with(" (1 warning)"), "{summary}");
+}
+
+#[test]
+fn processing_summary_uses_upstream_ansi_styles() {
+    let output = madge()
+        .env("FORCE_COLOR", "1")
+        .env_remove("NO_COLOR")
+        .arg(fixture("modern/unresolved.js"))
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let summary = stdout.lines().next().unwrap();
+    assert!(summary.contains("Processed \x1b[1m1\x1b[22m file \x1b[2m("));
+    assert!(summary.contains("(\x1b[33m\x1b[1m1 warning\x1b[22m\x1b[39m)"));
+}
+
+#[test]
+fn processing_summary_is_omitted_for_dot() {
+    if Command::new("dot").arg("-V").output().is_err() {
+        return;
+    }
+    let output = madge()
+        .args(["--dot", fixture("circular/a.js").to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.starts_with("digraph G {"));
+    assert!(!stdout.contains("Processed"));
+}
