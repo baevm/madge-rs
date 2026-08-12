@@ -1,0 +1,32 @@
+[package]
+name = "madge-rs"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+license = "MIT"
+description = "Fast JavaScript and TypeScript dependency analysis"
+
+[lib]
+name = "madge_rs"
+
+[[bin]]
+name = "madge"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4.5.41", features = ["derive"] }
+oxc_allocator = "=0.139.0"
+oxc_ast = "=0.139.0"
+oxc_ast_visit = "=0.139.0"
+oxc_parser = "=0.139.0"
+oxc_resolver = "=11.23.0"
+oxc_span = "=0.139.0"
+rayon = "1.11.0"
+regex = "1.12.2"
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.149"
+thiserror = "2.0.17"
+walkdir = "2.5.0"
+
+[dev-dependencies]
+tempfile = "3.27.0"
