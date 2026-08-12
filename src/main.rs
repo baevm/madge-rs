@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -95,7 +96,8 @@ fn main() -> ExitCode {
     match run(&cli) {
         Ok(code) => code,
         Err(error) => {
-            eprintln!("error: {error}");
+            let colors = Colors::stderr(cli.color);
+            eprintln!("{} {error}", colors.red_bold("error:"));
             ExitCode::FAILURE
         }
     }
@@ -119,7 +121,7 @@ fn run(cli: &Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let result = analyze(&cli.paths, &options)?;
     print_report(cli, &result)?;
     if cli.warning {
-        print_warnings(&result);
+        print_warnings(&result, Colors::stderr(cli.color));
     }
 
     if cli.circular && cli.image.is_none() && !cli.dot && !result.circular().is_empty() {
@@ -131,6 +133,7 @@ fn run(cli: &Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
 
 fn print_report(cli: &Cli, result: &Analysis) -> Result<(), Box<dyn std::error::Error>> {
     let graph_options = graph_options(cli);
+    let colors = Colors::stdout(cli.color && !cli.json && !cli.dot);
     if cli.summary {
         let summary = result.summary();
         if cli.json {
@@ -138,18 +141,26 @@ fn print_report(cli: &Cli, result: &Analysis) -> Result<(), Box<dyn std::error::
             print_json(&object)?;
         } else {
             for (module, count) in summary {
-                println!("{count} {module}");
+                println!(
+                    "{} {}",
+                    colors.cyan_bold(&count.to_string()),
+                    colors.gray(&module)
+                );
             }
         }
     } else if let Some(module) = &cli.depends {
-        print_modules(&result.dependents(module), cli.json)?;
+        print_modules(&result.dependents(module), cli.json, colors)?;
     } else if cli.orphans {
-        print_modules(&result.orphans(), cli.json)?;
+        print_modules(&result.orphans(), cli.json, colors)?;
     } else if cli.leaves {
-        print_modules(&result.leaves(), cli.json)?;
+        print_modules(&result.leaves(), cli.json, colors)?;
     } else if let Some(image_path) = &cli.image {
         let image_path = result.image(image_path, cli.circular, &graph_options)?;
-        println!("Image created at {}", image_path.display());
+        println!(
+            "{} {}",
+            colors.bold("Image created at"),
+            colors.cyan_bold(&image_path.display().to_string())
+        );
     } else if cli.dot {
         print!("{}", result.dot(cli.circular, &graph_options)?);
     } else if cli.circular {
@@ -157,20 +168,28 @@ fn print_report(cli: &Cli, result: &Analysis) -> Result<(), Box<dyn std::error::
         if cli.json {
             print_json(&cycles)?;
         } else if cycles.is_empty() {
-            println!("No circular dependency found!");
+            println!("{}", colors.bold("No circular dependency found!"));
         } else {
-            println!("Found {} circular dependency(s)!", cycles.len());
+            println!(
+                "{}",
+                colors.red_bold(&format!("Found {} circular dependency(s)!", cycles.len()))
+            );
             for (index, cycle) in cycles.iter().enumerate() {
-                println!("{}) {}", index + 1, cycle.join(" > "));
+                let path = cycle
+                    .iter()
+                    .map(|module| colors.cyan_bold(module))
+                    .collect::<Vec<_>>()
+                    .join(&colors.dim(" > "));
+                println!("{}{}", colors.dim(&format!("{}) ", index + 1)), path);
             }
         }
     } else if cli.json {
         print_json(&result.graph)?;
     } else {
         for (module, dependencies) in &result.graph {
-            println!("{module}");
+            println!("{}", colors.cyan_bold(module));
             for dependency in dependencies {
-                println!("  {dependency}");
+                println!("{}", colors.gray(&format!("  {dependency}")));
             }
         }
     }
@@ -190,12 +209,12 @@ fn graph_options(cli: &Cli) -> GraphOptions {
     }
 }
 
-fn print_modules(modules: &[String], json: bool) -> Result<(), serde_json::Error> {
+fn print_modules(modules: &[String], json: bool, colors: Colors) -> Result<(), serde_json::Error> {
     if json {
         print_json(modules)
     } else {
         for module in modules {
-            println!("{module}");
+            println!("{}", colors.cyan_bold(module));
         }
         Ok(())
     }
@@ -206,7 +225,7 @@ fn print_json<T: Serialize + ?Sized>(value: &T) -> Result<(), serde_json::Error>
     Ok(())
 }
 
-fn print_warnings(result: &Analysis) {
+fn print_warnings(result: &Analysis, colors: Colors) {
     for warning in &result.warnings {
         let kind = match warning.kind {
             WarningKind::Parse => "parse",
@@ -214,13 +233,79 @@ fn print_warnings(result: &Analysis) {
             WarningKind::DependencyRead => "read",
             WarningKind::UnsupportedTarget => "unsupported target",
         };
+        let prefix = colors.yellow_bold(&format!("warning[{kind}]:"));
+        let path = colors.yellow(&warning.path);
         if let Some(specifier) = &warning.specifier {
-            eprintln!(
-                "warning[{kind}]: {}: {specifier}: {}",
-                warning.path, warning.message
-            );
+            eprintln!("{prefix} {path}: {specifier}: {}", warning.message);
         } else {
-            eprintln!("warning[{kind}]: {}: {}", warning.path, warning.message);
+            eprintln!("{prefix} {path}: {}", warning.message);
         }
     }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Colors {
+    enabled: bool,
+}
+
+impl Colors {
+    fn stdout(allowed: bool) -> Self {
+        Self {
+            enabled: allowed && color_environment(std::io::stdout().is_terminal()),
+        }
+    }
+
+    fn stderr(allowed: bool) -> Self {
+        Self {
+            enabled: allowed && color_environment(std::io::stderr().is_terminal()),
+        }
+    }
+
+    fn bold(self, text: &str) -> String {
+        self.paint(text, "\x1b[1m", "\x1b[22m")
+    }
+
+    fn dim(self, text: &str) -> String {
+        self.paint(text, "\x1b[2m", "\x1b[22m")
+    }
+
+    fn gray(self, text: &str) -> String {
+        self.paint(text, "\x1b[90m", "\x1b[39m")
+    }
+
+    fn yellow(self, text: &str) -> String {
+        self.paint(text, "\x1b[33m", "\x1b[39m")
+    }
+
+    fn cyan_bold(self, text: &str) -> String {
+        self.paint(text, "\x1b[36m\x1b[1m", "\x1b[22m\x1b[39m")
+    }
+
+    fn red_bold(self, text: &str) -> String {
+        self.paint(text, "\x1b[31m\x1b[1m", "\x1b[22m\x1b[39m")
+    }
+
+    fn yellow_bold(self, text: &str) -> String {
+        self.paint(text, "\x1b[33m\x1b[1m", "\x1b[22m\x1b[39m")
+    }
+
+    fn paint(self, text: &str, open: &str, close: &str) -> String {
+        if self.enabled {
+            format!("{open}{text}{close}")
+        } else {
+            text.to_string()
+        }
+    }
+}
+
+fn color_environment(is_terminal: bool) -> bool {
+    if let Some(force) = std::env::var_os("FORCE_COLOR") {
+        return force != "0";
+    }
+    if std::env::var_os("NO_COLOR").is_some()
+        || std::env::var_os("TERM").is_some_and(|term| term == "dumb")
+    {
+        return false;
+    }
+    is_terminal
 }

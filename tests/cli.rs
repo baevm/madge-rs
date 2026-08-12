@@ -121,3 +121,81 @@ fn image_writes_the_requested_format() {
     );
     assert!(std::fs::read_to_string(image).unwrap().contains("<svg"));
 }
+
+#[test]
+fn colors_human_readable_output_when_forced() {
+    let output = madge()
+        .env("FORCE_COLOR", "1")
+        .env_remove("NO_COLOR")
+        .arg(fixture("circular/a.js"))
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("\x1b[36m\x1b[1ma.js\x1b[22m\x1b[39m"));
+    assert!(stdout.contains("\x1b[90m  b.js\x1b[39m"));
+}
+
+#[test]
+fn no_color_overrides_a_forced_color_environment() {
+    let output = madge()
+        .env("FORCE_COLOR", "1")
+        .env_remove("NO_COLOR")
+        .args(["--no-color", fixture("circular/a.js").to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert!(!output.stdout.contains(&0x1b));
+    assert!(!output.stderr.contains(&0x1b));
+}
+
+#[test]
+fn json_remains_uncolored_when_color_is_forced() {
+    let output = madge()
+        .env("FORCE_COLOR", "1")
+        .env_remove("NO_COLOR")
+        .args(["--json", fixture("circular/a.js").to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert!(!output.stdout.contains(&0x1b));
+    serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap();
+}
+
+#[test]
+fn colors_warning_details_on_stderr() {
+    let output = madge()
+        .env("FORCE_COLOR", "1")
+        .env_remove("NO_COLOR")
+        .args([
+            "--warning",
+            fixture("modern/unresolved.js").to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("\x1b[33m\x1b[1mwarning[resolution]:\x1b[22m\x1b[39m"));
+}
+
+#[test]
+fn no_color_uses_the_upstream_monochrome_graph_palette() {
+    if Command::new("dot").arg("-V").output().is_err() {
+        return;
+    }
+    let output = madge()
+        .env("FORCE_COLOR", "1")
+        .env_remove("NO_COLOR")
+        .args([
+            "--no-color",
+            "--dot",
+            fixture("circular/a.js").to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert!(!output.stdout.contains(&0x1b));
+    let dot = String::from_utf8(output.stdout).unwrap();
+    assert!(dot.contains("bgcolor=white") || dot.contains("bgcolor=\"#ffffff\""));
+    assert!(!dot.contains("#ff6c60"));
+}

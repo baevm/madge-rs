@@ -36,6 +36,10 @@ madge --image dependency-graph.svg src
 madge --circular --rankdir TB --image cycles.svg src
 ```
 
+Human-readable reports use terminal-aware colors. Redirected output remains
+plain, `--no-color` disables both terminal and graph colors, and JSON/DOT
+output never contains ANSI escape sequences.
+
 AMD/RequireJS, webpack configuration execution, Vue SFCs, Node bindings, stdin
 graphs, and Madge configuration files are intentionally outside the MVP.
 
