@@ -78,3 +78,46 @@ fn reports_are_mutually_exclusive() {
             .contains("cannot be used with")
     );
 }
+
+#[test]
+fn circular_dot_renders_only_cycles_and_exits_successfully() {
+    if Command::new("dot").arg("-V").output().is_err() {
+        return;
+    }
+    let output = madge()
+        .args([
+            "--circular",
+            "--dot",
+            fixture("circular/a.js").to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let dot = String::from_utf8(output.stdout).unwrap();
+    assert!(dot.contains("color=\"#ff6c60\""));
+    assert!(dot.contains("\"a.js\" -> \"b.js\""));
+}
+
+#[test]
+fn image_writes_the_requested_format() {
+    if Command::new("dot").arg("-V").output().is_err() {
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let image = temp.path().join("graph.svg");
+    let output = madge()
+        .args([
+            "--image",
+            image.to_str().unwrap(),
+            fixture("circular/a.js").to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert!(
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .contains("Image created at")
+    );
+    assert!(std::fs::read_to_string(image).unwrap().contains("<svg"));
+}

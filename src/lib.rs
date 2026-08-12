@@ -1,5 +1,9 @@
 //! JavaScript and TypeScript dependency graph analysis powered by Oxc.
 
+mod graph;
+
+pub use graph::{GraphError, GraphOptions};
+
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -27,6 +31,8 @@ pub const DEFAULT_EXTENSIONS: &[&str] = &["js", "jsx", "mjs", "cjs", "ts", "tsx"
 /// Selects the TypeScript configuration used by Oxc's resolver.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TsconfigSelection {
+    /// Do not use a TypeScript configuration, matching upstream Madge's default.
+    Disabled,
     /// Find the nearest `tsconfig.json` for each importing file.
     Auto,
     /// Use one explicit config for the complete analysis.
@@ -49,7 +55,7 @@ impl Default for AnalysisOptions {
             base_dir: None,
             extensions: DEFAULT_EXTENSIONS.iter().map(ToString::to_string).collect(),
             exclude_patterns: Vec::new(),
-            tsconfig: TsconfigSelection::Auto,
+            tsconfig: TsconfigSelection::Disabled,
             include_npm: false,
         }
     }
@@ -201,7 +207,7 @@ pub fn analyze(paths: &[PathBuf], options: &AnalysisOptions) -> Result<Analysis,
     let extensions = validate_extensions(&options.extensions)?;
     let excludes = compile_excludes(&options.exclude_patterns)?;
     let roots = canonicalize_inputs(paths)?;
-    validate_tsconfig(&options.tsconfig)?;
+    let tsconfig = canonicalize_tsconfig(&options.tsconfig)?;
 
     let base_dir = match &options.base_dir {
         Some(path) => {
@@ -224,8 +230,8 @@ pub fn analyze(paths: &[PathBuf], options: &AnalysisOptions) -> Result<Analysis,
         initial_files.extend(files);
     }
 
-    let esm_resolver = build_resolver(&options.tsconfig, &extensions, ImportKind::Esm);
-    let cjs_resolver = build_resolver(&options.tsconfig, &extensions, ImportKind::CommonJs);
+    let esm_resolver = build_resolver(&tsconfig, &extensions, ImportKind::Esm);
+    let cjs_resolver = build_resolver(&tsconfig, &extensions, ImportKind::CommonJs);
     let mut queue: VecDeque<PathBuf> = initial_files.into_iter().collect();
     let explicit_files: BTreeSet<PathBuf> = roots
         .iter()
@@ -378,13 +384,19 @@ fn canonicalize_inputs(paths: &[PathBuf]) -> Result<Vec<PathBuf>, MadgeError> {
         .collect()
 }
 
-fn validate_tsconfig(selection: &TsconfigSelection) -> Result<(), MadgeError> {
-    if let TsconfigSelection::File(path) = selection
-        && !path.is_file()
-    {
-        return Err(MadgeError::InvalidTsconfig(path.clone()));
+fn canonicalize_tsconfig(selection: &TsconfigSelection) -> Result<TsconfigSelection, MadgeError> {
+    match selection {
+        TsconfigSelection::Disabled => Ok(TsconfigSelection::Disabled),
+        TsconfigSelection::Auto => Ok(TsconfigSelection::Auto),
+        TsconfigSelection::File(path) => {
+            let path =
+                fs::canonicalize(path).map_err(|_| MadgeError::InvalidTsconfig(path.clone()))?;
+            if !path.is_file() {
+                return Err(MadgeError::InvalidTsconfig(path));
+            }
+            Ok(TsconfigSelection::File(path))
+        }
     }
-    Ok(())
 }
 
 fn common_input_directory(roots: &[PathBuf]) -> Option<PathBuf> {
@@ -475,13 +487,14 @@ fn build_resolver(
         ImportKind::Esm => vec!["node".into(), "import".into()],
         ImportKind::CommonJs => vec!["node".into(), "require".into()],
     };
-    let tsconfig = Some(match tsconfig {
-        TsconfigSelection::Auto => TsconfigDiscovery::Auto,
-        TsconfigSelection::File(config_file) => TsconfigDiscovery::Manual(TsconfigOptions {
+    let tsconfig = match tsconfig {
+        TsconfigSelection::Disabled => None,
+        TsconfigSelection::Auto => Some(TsconfigDiscovery::Auto),
+        TsconfigSelection::File(config_file) => Some(TsconfigDiscovery::Manual(TsconfigOptions {
             config_file: config_file.clone(),
             references: TsconfigReferences::Auto,
-        }),
-    });
+        })),
+    };
     Resolver::new(ResolveOptions {
         extensions,
         extension_alias: vec![

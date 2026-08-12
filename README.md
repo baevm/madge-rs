@@ -15,11 +15,28 @@ and leaves. Run `madge --help` for the supported Madge-compatible CLI subset.
   `.cts`).
 - Static imports and re-exports, literal dynamic `import()`, and direct literal
   `require()` calls.
-- Node package resolution, package exports/imports, and TypeScript path aliases.
+- Node package resolution and package exports/imports. TypeScript path aliases
+  are enabled explicitly with `--ts-config path/to/tsconfig.json`, matching
+  upstream Madge.
 - Deterministic text and JSON reports.
+- Graphviz DOT output and image rendering with Madge-compatible colors, layouts,
+  rank direction, and circular-only graphs.
 
-AMD/RequireJS, webpack configuration execution, Vue SFCs, Graphviz output,
-Node bindings, stdin graphs, and Madge configuration files are intentionally
-outside the MVP.
+Graph visualization requires [Graphviz](https://graphviz.org/) and its `dot`
+executable on `PATH`.
+
+```sh
+# Print laid-out DOT
+madge --dot src
+
+# Write an SVG image
+madge --image dependency-graph.svg src
+
+# Render only circular dependencies with a top-to-bottom layout
+madge --circular --rankdir TB --image cycles.svg src
+```
+
+AMD/RequireJS, webpack configuration execution, Vue SFCs, Node bindings, stdin
+graphs, and Madge configuration files are intentionally outside the MVP.
 
 Exclude expressions use Rust's [`regex`](https://docs.rs/regex) syntax.

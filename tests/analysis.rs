@@ -78,8 +78,21 @@ fn reports_parse_and_resolution_warnings_without_failing() {
 #[test]
 fn auto_discovers_tsconfig_paths() {
     let root = fixture("aliases");
-    let result = analyze(&[root.join("index.ts")], &AnalysisOptions::default()).unwrap();
+    let options = AnalysisOptions {
+        tsconfig: TsconfigSelection::Auto,
+        ..AnalysisOptions::default()
+    };
+    let result = analyze(&[root.join("index.ts")], &options).unwrap();
     assert_eq!(result.graph["index.ts"], ["lib/aliased.ts"]);
+}
+
+#[test]
+fn does_not_discover_tsconfig_by_default() {
+    let root = fixture("aliases");
+    let result = analyze(&[root.join("index.ts")], &AnalysisOptions::default()).unwrap();
+    assert!(result.graph["index.ts"].is_empty());
+    assert_eq!(result.warnings.len(), 1);
+    assert_eq!(result.warnings[0].kind, WarningKind::Resolution);
 }
 
 #[test]
@@ -90,6 +103,16 @@ fn explicit_tsconfig_paths_work() {
         ..AnalysisOptions::default()
     };
     let result = analyze(&[root.join("index.ts")], &options).unwrap();
+    assert_eq!(result.graph["index.ts"], ["lib/aliased.ts"]);
+}
+
+#[test]
+fn relative_explicit_tsconfig_paths_work() {
+    let options = AnalysisOptions {
+        tsconfig: TsconfigSelection::File(PathBuf::from("tests/fixtures/aliases/tsconfig.json")),
+        ..AnalysisOptions::default()
+    };
+    let result = analyze(&[fixture("aliases/index.ts")], &options).unwrap();
     assert_eq!(result.graph["index.ts"], ["lib/aliased.ts"]);
 }
 

@@ -15,6 +15,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y graphviz
+      - if: runner.os == 'macOS'
+        run: brew install graphviz
+      - if: runner.os == 'Windows'
+        run: choco install graphviz --yes
       - run: cargo test --all-targets --locked
 
   quality:
